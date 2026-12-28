@@ -15,6 +15,28 @@ function limparLinkMeet(valor) {
   } catch { return null; }
 }
 
+// Campos do cadastro que o formulário envia e que precisam ir ao banco.
+// Texto vazio vira string vazia; quantidade de filhos vira número ou null.
+function textoCampo(v, max = 300) {
+  return String(v == null ? '' : v).trim().slice(0, max);
+}
+function inteiroOuNull(v) {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? n : null;
+}
+function camposComplementares(p) {
+  return [
+    textoCampo(p.apelido),
+    textoCampo(p.filhos, 20),
+    inteiroOuNull(p.quantidade_filhos),
+    textoCampo(p.estado_civil, 60),
+    textoCampo(p.naturalidade),
+    textoCampo(p.nacionalidade),
+    textoCampo(p.escolaridade, 100),
+    textoCampo(p.profissao_atual),
+  ];
+}
+
 // Verifica se um CPF já está cadastrado NESTA clínica (independente de qual
 // profissional cadastrou) — usado para avisar em tempo real no formulário,
 // já que o CPF precisa ser único por clínica. Não revela de quem é o cadastro.
@@ -74,12 +96,15 @@ router.post('/', async (req, res) => {
       req.clinicaId,
       `INSERT INTO pacientes
         (clinica_id, usuario_id, nome_completo, cpf, sexo, data_nascimento, idade, telefone,
-         contato_emergencia, nome_contato_emergencia, valor_sessao, dynamic_answers_json, link_meet)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         contato_emergencia, nome_contato_emergencia, valor_sessao, dynamic_answers_json, link_meet,
+         apelido, filhos, quantidade_filhos, estado_civil, naturalidade, nacionalidade,
+         escolaridade, profissao_atual)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
        RETURNING *`,
       [req.clinicaId, donoId, p.nome_completo, p.cpf, p.sexo, p.data_nascimento,
        p.idade || null, p.telefone, p.contato_emergencia, p.nome_contato_emergencia,
-       p.valor_sessao || null, p.dynamic_answers_json || '{}', limparLinkMeet(p.link_meet)]
+       p.valor_sessao || null, p.dynamic_answers_json || '{}', limparLinkMeet(p.link_meet),
+       ...camposComplementares(p)]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -99,11 +124,16 @@ router.put('/:id', async (req, res) => {
       `UPDATE pacientes SET
         nome_completo=$1, cpf=$2, sexo=$3, data_nascimento=$4, idade=$5, telefone=$6,
         contato_emergencia=$7, nome_contato_emergencia=$8, valor_sessao=$9,
-        dynamic_answers_json=$10, link_meet=$11, updated_at=now()
-       WHERE id=$12 AND usuario_id=$13 AND clinica_id=$14 RETURNING *`,
+        dynamic_answers_json=$10, link_meet=$11,
+        apelido=$12, filhos=$13, quantidade_filhos=$14, estado_civil=$15,
+        naturalidade=$16, nacionalidade=$17, escolaridade=$18, profissao_atual=$19,
+        updated_at=now()
+       WHERE id=$20 AND usuario_id=$21 AND clinica_id=$22 RETURNING *`,
       [p.nome_completo, p.cpf, p.sexo, p.data_nascimento, p.idade || null, p.telefone,
        p.contato_emergencia, p.nome_contato_emergencia, p.valor_sessao || null,
-       p.dynamic_answers_json || '{}', limparLinkMeet(p.link_meet), req.params.id, req.usuarioId, req.clinicaId]
+       p.dynamic_answers_json || '{}', limparLinkMeet(p.link_meet),
+       ...camposComplementares(p),
+       req.params.id, req.usuarioId, req.clinicaId]
     );
     if (!result.rows[0]) return res.status(404).json({ erro: 'Paciente não encontrado.' });
     res.json(result.rows[0]);
