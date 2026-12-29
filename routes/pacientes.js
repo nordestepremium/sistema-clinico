@@ -115,25 +115,47 @@ router.post('/', async (req, res) => {
 });
 
 // Atualizar paciente — recepção não pode editar dados clínicos; profissional só edita os próprios.
+// Atualização PARCIAL: só mexe nas colunas que vieram no corpo da requisição. Assim, uma tela que
+// edita só alguns campos (ex.: o modal de paciente da agenda) não apaga os demais dados do paciente.
+const CAMPOS_ATUALIZAVEIS = {
+  nome_completo:           p => p.nome_completo,
+  cpf:                     p => p.cpf,
+  sexo:                    p => p.sexo,
+  data_nascimento:         p => p.data_nascimento,
+  idade:                   p => p.idade || null,
+  telefone:                p => p.telefone,
+  contato_emergencia:      p => p.contato_emergencia,
+  nome_contato_emergencia: p => p.nome_contato_emergencia,
+  valor_sessao:            p => p.valor_sessao || null,
+  dynamic_answers_json:    p => p.dynamic_answers_json || '{}',
+  link_meet:               p => limparLinkMeet(p.link_meet),
+  apelido:                 p => textoCampo(p.apelido),
+  filhos:                  p => textoCampo(p.filhos, 20),
+  quantidade_filhos:       p => inteiroOuNull(p.quantidade_filhos),
+  estado_civil:            p => textoCampo(p.estado_civil, 60),
+  naturalidade:            p => textoCampo(p.naturalidade),
+  nacionalidade:           p => textoCampo(p.nacionalidade),
+  escolaridade:            p => textoCampo(p.escolaridade, 100),
+  profissao_atual:         p => textoCampo(p.profissao_atual),
+};
+
 router.put('/:id', async (req, res) => {
   if (req.role === 'recepcao') return res.status(403).json({ erro: 'O perfil Recepção não pode editar dados de pacientes.' });
-  const p = req.body;
+  const p = req.body || {};
+  const enviados = Object.keys(CAMPOS_ATUALIZAVEIS).filter(campo => Object.prototype.hasOwnProperty.call(p, campo));
+  if (!enviados.length) return res.status(400).json({ erro: 'Nenhum dado para atualizar.' });
+  if (enviados.includes('nome_completo') && !String(p.nome_completo || '').trim()) {
+    return res.status(400).json({ erro: 'O nome do paciente é obrigatório.' });
+  }
   try {
+    const sets = enviados.map((campo, i) => `${campo}=$${i + 1}`);
+    const valores = enviados.map(campo => CAMPOS_ATUALIZAVEIS[campo](p));
+    const n = valores.length;
     const result = await queryComoClinica(
       req.clinicaId,
-      `UPDATE pacientes SET
-        nome_completo=$1, cpf=$2, sexo=$3, data_nascimento=$4, idade=$5, telefone=$6,
-        contato_emergencia=$7, nome_contato_emergencia=$8, valor_sessao=$9,
-        dynamic_answers_json=$10, link_meet=$11,
-        apelido=$12, filhos=$13, quantidade_filhos=$14, estado_civil=$15,
-        naturalidade=$16, nacionalidade=$17, escolaridade=$18, profissao_atual=$19,
-        updated_at=now()
-       WHERE id=$20 AND usuario_id=$21 AND clinica_id=$22 RETURNING *`,
-      [p.nome_completo, p.cpf, p.sexo, p.data_nascimento, p.idade || null, p.telefone,
-       p.contato_emergencia, p.nome_contato_emergencia, p.valor_sessao || null,
-       p.dynamic_answers_json || '{}', limparLinkMeet(p.link_meet),
-       ...camposComplementares(p),
-       req.params.id, req.usuarioId, req.clinicaId]
+      `UPDATE pacientes SET ${sets.join(', ')}, updated_at=now()
+       WHERE id=$${n + 1} AND usuario_id=$${n + 2} AND clinica_id=$${n + 3} RETURNING *`,
+      [...valores, req.params.id, req.usuarioId, req.clinicaId]
     );
     if (!result.rows[0]) return res.status(404).json({ erro: 'Paciente não encontrado.' });
     res.json(result.rows[0]);
